@@ -213,6 +213,7 @@ See [decisions](../decisions.md), [data model](../data-model.md), and [gotchas](
 ## Referenced by
 
 - [Agent Tools API and commands](../api.md)
+- [Agent Tools conventions](../conventions.md)
 - [Agent Tools data model](../data-model.md)
 - [Agent Tools decisions](../decisions.md)
 - [Hub skills and categories](skills-hub.md)

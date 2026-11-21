@@ -157,6 +157,7 @@ See [MCP catalogue](features/mcp-catalog.md), [skills](features/skills.md), [Ope
 <!-- lane-pilot:backlinks -->
 ## Referenced by
 
+- [Agent Tools conventions](conventions.md)
 - [Agent Tools decisions](decisions.md)
 - [Agent Tools deployment](deployment.md)
 - [MCP server catalogue](features/mcp-catalog.md)
