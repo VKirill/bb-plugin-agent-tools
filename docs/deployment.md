@@ -90,3 +90,4 @@ See [architecture](architecture.md), [API](api.md), and [gotchas](gotchas.md).
 
 - [MCP server catalogue](features/mcp-catalog.md)
 - [Agent Tools overview](overview.md)
+- [Agent Tools testing](testing.md)

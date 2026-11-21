@@ -167,6 +167,7 @@ See [gotchas](../gotchas.md) and [data model](../data-model.md).
 
 - [Agent Tools API and commands](../api.md)
 - [Agent Tools architecture](../architecture.md)
+- [Agent Tools conventions](../conventions.md)
 - [Agent Tools data model](../data-model.md)
 - [Agent Tools decisions](../decisions.md)
 - [Agent Tools gotchas](../gotchas.md)

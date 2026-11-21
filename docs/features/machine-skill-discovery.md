@@ -62,3 +62,4 @@ See [hub skills and categories](skills-hub.md) for the import, hub-only enforcem
 ## Referenced by
 
 - [Agent Tools API and commands](../api.md)
+- [Agent Tools conventions](../conventions.md)
