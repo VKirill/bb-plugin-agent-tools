@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.36
+
+- The bundled Agent Tools skill now guides scoped installs: one hub copy, section/project/global selection, preserved overrides, and verification without installing anything in the project directory.
+
 ## 0.2.35
 
 - Плагин больше не открывает базу BB (`bb.db`). Раньше он подключался к ней через `node:sqlite` — вторую копию SQLite внутри процесса сервера. Закрытие такого подключения снимает блокировки файла, которые держит сам сервер, и может испортить базу. «Сейчас в BB» теперь читается через `bb.sdk.projects.defaultExecutionOptions`.

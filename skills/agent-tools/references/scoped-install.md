@@ -1,0 +1,19 @@
+# Install a BB skill without a project copy
+
+**Resolve the destination before writing.** Honor an explicit section, project or all-projects request. For a bare “install this skill”, ask once which of those three the user wants. Get the current thread's `projectId` and `sectionId` with `bb thread list --thread "$BB_THREAD_ID" --json`; if it has no section, do not reinterpret “this section” as the entire project. Editing the contents of an existing skill does not request a scope change.
+
+**Check the source and the policy.** `bb tools skills-hub --json` lists user skills. `session_policy_inventory` also lists plugin skills and marks required/pinned items. Reuse an existing skill when the request is only for access; do not replace an unrelated skill with the same name. Built-in or pinned skills cannot be made exclusive without changing their owner settings. For a new user skill, inspect its contents, stage the skill folder on the source machine in a temporary directory outside projects and provider discovery paths, and validate with `bb tools skills-publish <folder> --host <source-host-id> --dry-run --json`. Use the same host for publication. Do not import a whole machine to install one skill.
+
+**Set the scope with Projects & Sections**, not `skills-move`. Check `bb plugin rpc call project-folders session_policy_capability` first. If filtering is unavailable, stop before publishing a restricted skill; do not substitute a local installation. Call the following methods with `bb plugin rpc call project-folders <method> --input-file <json-file>`. For read and inventory the payload is `{"scope": S}`. For save it is `{"scope": S, "value": V}`. Use these forms for `S`:
+
+| Request | Scope | Change |
+|---|---|---|
+| This section | `{"kind":"folder","projectId":"…","folderId":"…"}` | Add the name once to `own.onlyHere`; the section and its descendants receive it. |
+| This project | `{"kind":"project","projectId":"…"}` | Same binding at project level; this includes its sections. |
+| All projects | `{"kind":"global"}` | No `onlyHere`. Check global skills first; add only the name to an allow list, or remove only its denial. Leave an already inclusive rule alone. Check narrower rules too: a global default does not override them. |
+
+`session_policy_read` returns `own`, `inherited`, `effective`, `boundAbove` and `boundElsewhere`. Save a minimally edited copy of **own**; saving effective would freeze inheritance. Re-read just before saving. Preserve unrelated fields, names and filter modes. Never turn a list into “all” to add one skill. For an adjustment rule, enable the name and remove it from the disable list. If an existing binding or explicit exclusion conflicts with the requested result, identify where; do not silently move an existing skill, change other projects' choices or claim exclusivity. For “every project, including exceptions”, inspect the project and section overrides, and resolve conflicts with the owner.
+
+For a new restricted skill, reserve and read back its binding **before** publishing, so it is not briefly offered everywhere. Then publish without `--dry-run`. If publishing fails, verify hub state before removing just the reservation you created; preserve concurrent edits. Remove only your own temporary staging after verification, not the user's source folder.
+
+**Verify and report both results.** Check the exact name on the hub and in the target inventory. Re-read the stored policy; for restricted installs verify the target binding and, where available, `boundElsewhere` from an unrelated place. Inventory membership alone does not prove inclusion. For actual provider visibility, inspect a **new** session in the target place; do not use an old chat's start record. Report separately: “stored on the hub; configured for …; checked by …”. Report any unverified scope or provider behaviour. This is session selection, not a filesystem access boundary.

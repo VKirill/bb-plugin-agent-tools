@@ -1,6 +1,6 @@
 ---
 name: agent-tools
-description: "Agent tooling across every BB machine. MCP servers: what is connected where, catalogue adoption, MetaMCP gateways, synchronization. Skills: the canon on the BB hub, publishing and taking skills out for editing, the category tree, skill copies left on machines. Use for questions such as which MCP servers are on the machines, why server X is missing on a machine, roll out MCP everywhere, where skills live, publish or edit a skill, which category a skill is in, remove duplicate skills. Russian triggers: какие MCP есть на машинах, раскатай MCP везде, где лежат скиллы, опубликуй навык, категории навыков, убери дубли скиллов. Not for configuring an MCP server itself or calling its tools."
+description: "Install, publish or edit a BB skill on the hub and select its scope: this section, this project or all projects. Manage skill categories and machine copies; inspect, adopt and sync MCP servers across BB machines. Not for calling an MCP tool. Установи скилл для проекта или раздела."
 ---
 
 # Agent Tools
@@ -57,18 +57,14 @@ the calling thread unless `--host` names another one.
 
 ## Skill rules
 
-- The canon is the hub's BB data dir, `~/.bb/skills` on the BB server. BB
-  registers user skills from there and copies them into every session of every
-  provider on every machine. Create and change skills through the hub (below),
-  not by writing into `~/.agents/skills`, `~/.claude/skills` or a machine's
-  `~/.bb/skills`: BB does not read those, and CLIs that do show the skill twice.
+- User skills live once on the hub. Publishing adds a skill to the library; session policy determines where BB offers it. For an install or a change of scope, follow [Install and verify a scoped skill](references/scoped-install.md). A category in `skills-tree` is not a project section. Edit plugin-provided skills at the plugin source rather than publishing a same-name user skill.
 - The plugin leaves skill folders on machines alone. `skills-import` and «Move
   to the hub» only copy what the hub lacks; the originals stay. Removing
   machine copies (`skills-cleanup`, «Clean up…») is offered only when the
   setting «Skills: offer to remove machine copies» is on.
 - To change a skill: `bb tools skills-pull <skill>`, edit the copy in
   `~/skill-drafts/<skill>`, then `bb tools skills-publish ~/skill-drafts/<skill>`.
-  A new skill is written in any folder and published the same way.
+  Stage new skills outside the project in a temporary directory on the source machine.
 - Publishing refuses what BB would skip: unparseable frontmatter (quote a
   description that contains `: `), a name that is not lowercase letters, digits
   and single hyphens, a description over 1024 characters, more than 10 MB or
