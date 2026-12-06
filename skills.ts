@@ -122,6 +122,17 @@ export const LOCATION_POLICY: Record<string, LocationPolicy> = {
   "gemini-config": "drop",
 };
 
+/**
+ * Skills the bb CLI installs by itself (`~/.agents/skills`, `~/.claude/skills`
+ * and the like). They belong to BB, not to the canon: the plugin never moves,
+ * links, mirrors, retires or deletes them.
+ */
+export const BB_OWN_SKILLS: ReadonlySet<string> = new Set(["bb-cli"]);
+
+export function isBbOwnSkill(name: string): boolean {
+  return BB_OWN_SKILLS.has(name);
+}
+
 export function locationPolicy(locationId: string): LocationPolicy {
   return LOCATION_POLICY[locationId] ?? "link";
 }
@@ -233,7 +244,7 @@ export function computeSkillRows(
   const canonicalMtimes = new Map<string, number | null>();
   const canonicalTargets = new Set<string>();
   for (const entry of canonical?.entries ?? []) {
-    if (!entry.hasSkillMd) continue;
+    if (!entry.hasSkillMd || isBbOwnSkill(entry.name)) continue;
     canonicalHashes.set(entry.name, entry.hash);
     canonicalMtimes.set(entry.name, entry.mtime);
     if (entry.kind === "symlink" && entry.target !== null) canonicalTargets.add(entry.target);
@@ -248,6 +259,8 @@ export function computeSkillRows(
     if (location.id === "agents" || !location.exists) continue;
     const policy = locationPolicy(location.id);
     for (const entry of location.entries) {
+      // Скиллы, которые ставит сам bb CLI, — не наши: не показываем и не трогаем.
+      if (isBbOwnSkill(entry.name)) continue;
       let state: SkillState;
       if (entry.kind === "symlink") {
         if (policy === "drop") {
@@ -430,7 +443,7 @@ interface Entry {
 function skillEntries(location: SkillLocationScan | undefined): Map<string, Entry> {
   const map = new Map<string, Entry>();
   for (const entry of location?.entries ?? []) {
-    if (!entry.hasSkillMd) continue;
+    if (!entry.hasSkillMd || isBbOwnSkill(entry.name)) continue;
     map.set(entry.name, entry);
   }
   return map;
@@ -539,7 +552,7 @@ export function planFanOut(input: FanOutInput): FanOutPlan {
     if (location.id === "agents" || !location.exists) continue;
     if (locationPolicy(location.id) !== "link") continue;
     for (const entry of location.entries) {
-      if (entry.kind !== "symlink") continue;
+      if (entry.kind !== "symlink" || isBbOwnSkill(entry.name)) continue;
       const target = entry.target;
       // Ссылка без цели — битая: канон, на который она смотрела, уже удалён.
       const pointsToCanon =

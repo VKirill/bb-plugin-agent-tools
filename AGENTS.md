@@ -1,93 +1,100 @@
-# Правила работы над плагином «Инструменты агентов» (AGENTS.md)
+# AGENTS.md
 
-Дополнение к корневому `AGENTS.md` рабочего пространства — читай сначала его. Здесь только то, что специфично для этого плагина.
+> Project map for AI agents. Keep it factual and update it when the structure changes significantly; details live in `.ai-factory/DESCRIPTION.md`.
 
-Перед правкой интерфейса читай два документа: `../../docs/DESIGN.md` (состав родных компонентов BB и правила их применения) и `DESIGN.md` рядом с этим файлом (композиция и правила экрана плагина). Свои аналоги готовых компонентов не писать.
+## Project Overview
 
-## 1. Что это и где живёт
+Agent Tools (`bb-plugin-agent-tools`, CLI `bb tools`) is a BB plugin that inventories and syncs MCP servers, agent skills, CLI plugins, and OpenCode providers across all enrolled BB machines, and runs the BB server skills hub.
 
-- Плагин `agent-tools` (пакет `bb-plugin-agent-tools`, команда `bb tools`): MCP-серверы и навыки всех машин BB — единый каталог, канон навыков, обнаружение расхождений и синхронизация.
-- Ставится как path-плагин (`bb plugin install .`): каталог одновременно и исходники, и рабочая установка — правки видны живому BB после `bb plugin build .` и `bb plugin reload agent-tools`.
-- Работает со всеми подключёнными к BB машинами сразу: идентификаторы машин приходят из `bb.sdk.hosts.list()`, ничего не зашито в код.
+## Tech Stack
 
-## 2. Карта модулей
+- **Programming language:** TypeScript (ESM, strict)
+- **Framework:** BB Plugin SDK `@get-bb/plugin-sdk` `0.4.87` (BB `>=0.43`), React 19 UI
+- **Database:** `node:sqlite` and BB KV; Git-backed hub skills library
+- **ORM:** none — Zod 4 schemas, `js-yaml`, textual TOML editor
+- **Tests:** Node built-in `node:test`
 
-| Файл | Ответственность |
-| --- | --- |
-| `agents.ts` | Таблица CLI-агентов: бинари, пути конфигов, диалект, BB-провайдеры, `confirmedPath`. Новый CLI добавляется только сюда. |
-| `normalize.ts` | Перевод диалект ⇄ `McpServer`, сравнение (`sameServer`) и правило «машинно-зависимый» (`classifyLocal`). |
-| `toml-mcp.ts` | Чтение и текстовая правка `[mcp_servers.*]` в Codex `config.toml`. |
-| `contract.ts` | Zod-схемы и host-RPC контракт; общий для сервера, host-энтри и фронтенда. |
-| `skills.ts` | Состояния скиллов, политика папок (`LOCATION_POLICY`) и детерминированные правила (`resolveRowAction`, `planFanOut`, `planServerBbMirror`). Общий для host, сервера и интерфейса — новая папка скиллов добавляется только здесь и в `SKILL_LOCATIONS` (host.ts). |
-| `skills-sync.ts` | Git-сведение канона; его вызывают host и процесс сервера BB. |
-| `skills-server.ts` | Скан и копия в `experimental_dataDir/skills` на процессе BB-сервера. |
-| `host.ts` | Полнодоверенный код на каждой машине: сканирование и запись конфигов. Default-export через `experimental_defineHostEntry` из `@get-bb/plugin-sdk/host`. |
-| `server.ts` | Каталог, drift, план, синхронизация, расписание `sweep`, RPC, CLI `bb tools`. |
-| `app.tsx` | Страница «Инструменты»: устройства, матрица, приём новых, вкладка навыков, бейдж в боковой панели. |
+## Project Structure
 
-## 3. Цепочка проверки — обязательна
+```text
+bb-plugin-agent-tools/
+├── server.ts                     # Server entry: catalogue, drift, sync, RPC, `bb tools` CLI, sweep
+├── host.ts                       # Host entry: scans, backups, atomic config/skill writes
+├── app.tsx, skills-page.tsx, settings-page.tsx, app.css   # UI
+├── contract.ts                   # Zod host/RPC contracts
+├── agents.ts, normalize.ts, toml-mcp.ts, opencode.ts, platform.ts   # Pure models/helpers
+├── skills*.ts, hub-*.ts, host-skills.ts, categories.ts, classifier.ts  # Hub skills
+├── metamcp.ts, probe.ts          # MetaMCP client, endpoint probing
+├── i18n.ts, i18n.en.ts           # Russian-key i18n + English dictionary
+├── skill-suggest/                # Skill suggestion pipeline
+├── components/, hooks/, lib/     # Native BB / shadcn UI primitives
+├── skills/agent-tools/           # Bundled agent skill
+├── tests/                        # node:test suites
+├── docs/                         # Plugin documentation
+└── .ai-factory/                  # AI Factory context
+```
 
-`npm run typecheck` → `npm test` → `bb plugin build .` → `bb plugin reload agent-tools` → проверка в живом рантайме.
+## Key Entry Points
 
-Живой рантайм — это `bb tools status` / `plan` / `scan --json` и страница `http://127.0.0.1:38886/plugins/agent-tools/catalog` (QA-Chrome: `~/.agents/bin/chrome-qa start`, порт 9333, MCP `chrome-devtools`). Статус `running` у плагина ничего не доказывает: задача закрыта только после проверки сценария, который правился.
+| File | Purpose |
+|------|---------|
+| `server.ts` | Server entry (catalogue, drift/sync, RPC, CLI, sweep) |
+| `host.ts` | Host entry (per-machine scan and safe writes) |
+| `app.tsx` | UI entry (devices, MCP matrix, pending intake, sidebar badge) |
+| `contract.ts` | Shared Zod schemas and contracts |
+| `agents.ts` | Canonical CLI agent table |
+| `skills-hub-service.ts` | Hub skills service |
+| `package.json` | BB manifest (`server`, `host`, `app`, `skills`), scripts |
 
-## 4. Правила записи в чужие конфиги
+## Commands
 
-Плагин правит личные файлы пользователя на трёх машинах. Нарушать нельзя:
+```sh
+npm run typecheck    # tsc --noEmit
+npm test             # node --experimental-strip-types --test tests/*.test.ts
+npm run build        # bb plugin build
+test-bench .         # 3-OS clean-slate verification of the pushed commit (Linux / macOS / Windows)
+```
 
-- Перед каждой записью — резервная копия `*.bak-bb-mcp-<время>` рядом с файлом, хранятся последние 5.
-- Запись атомарная: временный файл и `rename`, права исходного файла сохраняются.
-- Файл с комментариями (`opencode.jsonc`) читается, но не переписывается — `writable: false`.
-- `config.toml` Codex правится **по тексту**, а не пересериализацией: комментарии, порядок секций и посторонние настройки обязаны уцелеть. Любая правка `toml-mcp.ts` сопровождается тестом на round-trip.
-- Конфиг с неподтверждённым путём (`confirmedPath !== true`) создавать нельзя — писать только в уже существующий файл. Подтверждать путь можно лишь фактом с машины, не догадкой.
-- Машинно-зависимые серверы (абсолютный путь, loopback, `${SECRET}`) не раскатываются.
-- Запись НИКОГДА не перезаписывает запись сервера целиком: новые значения
-  накладываются через `mergeEntry`, чтобы поля, которых нет в модели плагина
-  (`tool_timeout_sec`, `bearer_token_env_var`, `cwd`, флаги конкретного CLI),
-  пережили правку. Один раз это уже стоило пользователю потерянных настроек.
-- Автосинхронизация только добавляет. Удаление — отдельная явная операция `purge` / `bb tools remove`.
-- Скиллы: источник правды — канон `~/.agents/skills`, он же git-репозиторий и
-  единственное, что ездит между машинами. Дома CLI — производные от него:
-  политика `link` (`.claude`, `.qwen`) получает симлинки; Codex/Cursor/OpenCode
-  читают канон сами (`native`); `~/.gemini/config/skills` не используется вовсе
-  (`drop`). Папка `~/.bb/skills` — политика `own`: у BB свой реестр, и он
-  заносит туда только реальные папки, поэтому плагин её не переписывает, а
-  раскатка кладёт рядом зеркало-копию. После домов машин то же зеркало
-  пишется в `bb.server.experimental_dataDir/skills` на процессе сервера BB
-  (не `~/.bb` другой машины). Если hostname сервера совпадает с подключённой
-  машиной, отдельный шаг не нужен. Имена, которые уже отдают плагины-
-  маркетплейсы, в дома не дублируются.
-- Ничего массового плагин не делает сам по себе: автосинк MCP, обновление скиллов
-  (канон + git + дома) по расписанию включаются человеком (галочки, git-remote).
-  Кнопка «Обновить скиллы везде» и `bb tools skills-fanout` работают всегда.
-- Раскатка (`skills_fanout`, `bb tools skills-fanout`) сначала забирает в канон
-  более новые и новые скиллы (по mtime; равные даты с разным хешем — руками),
-  затем синк git, затем дома CLI. Живую ссылку в проект не переставляем.
-  Заменяемая папка уходит снимком в `~/.agents/skills-backups/<имя>/<время>/`,
-  а замена вовсе отменяется, если в проигравшей версии есть файлы, которых нет в
-  победившей, — это не свежая правка, а другая ветка работы, её решает человек.
-- Отказ машины (`ok: false`) обязан долетать до интерфейса и CLI, а не теряться
-  молча.
-- Два языка: любая строка, которую видит человек, идёт через `t()` / `tp()` /
-  `plural()` из `i18n.ts`, а её английский перевод — в `i18n.en.ts`. Ключ словаря
-  — сам русский текст, поэтому исходник читается без словаря, а пропуск перевода
-  показывает русский оригинал. Тест `tests/i18n.test.ts` не даст забыть перевод.
-  Сообщения машин (`host.ts`) остаются русскими в коде и переводятся в точке
-  показа — словарь один на всех.
+Production installs on the live BB hub come only from GitHub: `bb plugin install git:https://github.com/VKirill/bb-plugin-agent-tools.git@<tag>` (never a local `path:`).
 
-Проверять правки записи сначала на `--dry-run` и на одной машине, а не сразу на всех.
+## Documentation
 
-## 5. Язык
+| Document | Path | Description |
+|----------|------|-------------|
+| README | `README.md` | User-facing overview |
+| Docs index | `docs/index.md` | Entry to plugin documentation and `docs/features/` |
+| Architecture | `docs/architecture.md` | Runtime architecture |
+| Data model | `docs/data-model.md` | Stored state |
+| API & CLI | `docs/api.md`, `docs/api-runtime.md` | RPC, host, and CLI reference |
+| Conventions / Decisions | `docs/conventions.md`, `docs/decisions.md` | Coding conventions and decisions |
+| Testing / Deployment | `docs/testing.md`, `docs/deployment.md` | Verification and release flow |
+| Gotchas | `docs/gotchas.md` | Known pitfalls |
+| Changelog | `CHANGELOG.md` | Release notes |
+| UI design | `DESIGN.md`, `../docs/DESIGN.md` | Plugin UI and shared BB design system |
 
-Интерфейс, CLI-вывод, README, навык и сообщения об ошибках — по-русски, с правильными склонениями (`plural`). Комментарии в коде и имена — по-английски.
+## AI Context Files
 
-## 6. Делегирование младшим моделям
+| File | Purpose |
+|------|---------|
+| `AGENTS.md` | This project map for agents |
+| `.ai-factory/DESCRIPTION.md` | Project specification and tech stack |
+| `.ai-factory/ARCHITECTURE.md` | Structured Modules (Technical Layer) guidelines |
+| `.ai-factory/rules/base.md` | Coding conventions |
+| `.ai-factory/config.yaml` | AI Factory language, paths, and git settings |
+| `CLAUDE.md` | Claude Code entry (`@AGENTS.md` + GitNexus block) |
 
-Владелец разрешил отдавать написание кода субагентам на Sonnet. При этом:
+## Agent Rules
 
-- Субагенту даётся точная задача, список файлов и правила этого документа; архитектурные решения и приёмка остаются за ведущим тредом.
-- Субагент не запускает синхронизацию без `--dry-run` и не трогает конфиги на машинах владельца; разведка — read-only.
-- Результат субагента не принимается на слово: ведущий тред сам прогоняет цепочку из раздела 3 и смотрит вывод.
+- Split shell commands into separate logical steps instead of chaining unrelated commands.
+  - Wrong: `git checkout main && git pull`
+  - Right: first `git checkout main`, then `git pull origin main`
+- Check `git status` before editing; preserve others' uncommitted changes.
+- Host writes: backup `*.bak-bb-mcp-<timestamp>` (keep 5), atomic temp-file rename, preserve permissions; merge MCP entries via `mergeEntry`.
+- Edit Codex `config.toml` only via `toml-mcp.ts` (with round-trip tests); treat commented `opencode.jsonc` as read-only; never create files when `confirmedPath !== true`; never roll out machine-bound servers; auto-sync only adds. Test writes with `--dry-run` on one host first.
+- Keep `~/.bb/skills` as real directories; stamp `.agent-tools-canon` before cleanup; never swallow host failures (`ok: false`).
+- Server/host modules import only relative files, `node:*` (`node:sqlite`, not `better-sqlite3`), `@get-bb/plugin-sdk`, or runtime `dependencies`.
+- Preserve Windows handling (`cmd /c` shims, junctions, `runGit` with `core.autocrlf=false`, `PATHEXT`).
+- Route all UI strings through `t()` / `tp()` / `plural()` with English entries in `i18n.en.ts`; read `../docs/DESIGN.md` and `DESIGN.md` before UI edits.
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence

@@ -239,7 +239,8 @@ const LOOPBACK = /(^|\/\/)(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:|\/|$)/i;
 const PLACEHOLDER = /\$\{[^}]+\}/;
 const APP_BUNDLE =
   /\.app\/|^\/Applications\/|[\\/]AppData[\\/]Local[\\/]Programs[\\/]|[\\/]WindowsApps[\\/]/i;
-const GATEWAY_URL = /\/metamcp\/[^/]+\//i;
+const GATEWAY_URL = /\/metamcp\/[^/]+\/|\/mcp\/smart(?:\/|$)/i;
+const GATEWAY_NAME = /^(?:mcphub|metamcp)$/i;
 
 /**
  * What the entry actually is. A gateway is an entrance to another MCP set, a
@@ -250,7 +251,13 @@ export type ServerRole = "server" | "gateway" | "vendor";
 
 export function classifyRole(server: McpServer): ServerRole {
   const command = unwrapShell(server.command ?? "", server.args).command;
-  if (/metamcp/i.test(command) || (server.url !== undefined && GATEWAY_URL.test(server.url))) {
+  const authHeader = server.headers?.Authorization ?? server.headers?.authorization ?? "";
+  if (
+    /metamcp|mcphub/i.test(command) ||
+    GATEWAY_NAME.test(server.name) ||
+    /\bmcphub_/i.test(authHeader) ||
+    (server.url !== undefined && GATEWAY_URL.test(server.url))
+  ) {
     return "gateway";
   }
   if (APP_BUNDLE.test(command)) return "vendor";

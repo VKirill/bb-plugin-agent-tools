@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyLocal, fromDialect, mergeEntry, sameServer, toDialect } from "../normalize.ts";
+import { classifyLocal, classifyRole, fromDialect, mergeEntry, sameServer, toDialect } from "../normalize.ts";
 
 test("claude dialect round-trips a stdio server", () => {
   const parsed = fromDialect("claude", "x", { command: "npx", args: ["-y", "pkg"] });
@@ -171,6 +171,31 @@ test("metamcp dialect round-trips stdio and keeps transportType explicit for rem
     transportType: "http",
     headers: { Authorization: "${METAMCP_SECONDARY_AUTH}" },
   });
+});
+
+test("classifyRole recognizes MCPHub gateways while keeping remote URLs shareable", () => {
+  const hub = {
+    name: "mcphub",
+    transport: "http" as const,
+    url: "http://10.8.0.1:12009/mcp/smart",
+    headers: { Authorization: "Bearer mcphub_example" },
+  };
+  assert.equal(classifyRole(hub), "gateway");
+  assert.equal(classifyLocal(hub).localOnly, false);
+
+  const smartCustomName = {
+    name: "hub",
+    transport: "http" as const,
+    url: "http://10.8.0.1:12009/mcp/smart",
+  };
+  assert.equal(classifyRole(smartCustomName), "gateway");
+
+  const direct = {
+    name: "gitnexus",
+    transport: "http" as const,
+    url: "http://10.8.0.2:7340/mcp",
+  };
+  assert.equal(classifyRole(direct), "server");
 });
 
 test("skill states: canonical, linked, duplicate, diverged and new", async () => {

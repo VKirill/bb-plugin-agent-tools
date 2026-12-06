@@ -85,7 +85,7 @@ import { existsSync } from "node:fs";
 function expandHome(value: string): string {
   return value.startsWith("~/") ? homedir() + value.slice(1) : value;
 }
-import { fetchGateway, type MetaMcpNamespace } from "./metamcp";
+import { fetchGateway, type GatewayType, type MetaMcpNamespace } from "./metamcp";
 
 const CHANGED = "mcp-changed";
 const SWEEP_CRON = "13 * * * *";
@@ -125,7 +125,25 @@ const metamcpSchema = z.object({
   url: z.string(),
   error: z.string().nullable(),
   fetchedAt: z.number(),
-  servers: z.array(z.object({ name: z.string(), tools: z.number() })),
+  provider: z.enum(["mcphub", "metamcp"]).optional(),
+  servers: z.array(
+    z.object({
+      name: z.string(),
+      tools: z.number(),
+      status: z.enum(["connected", "disconnected", "disabled"]).optional(),
+      enabled: z.boolean().optional(),
+      error: z.string().nullable().optional(),
+    }),
+  ),
+});
+
+const gatewaySettingsSchema = z.object({
+  type: z.enum(["auto", "mcphub", "metamcp"]),
+  url: z.string(),
+  keySet: z.boolean(),
+  keyEnv: z.string(),
+  namespaces: z.string(),
+  envSecrets: z.array(z.object({ name: z.string(), service: z.string() })).max(2000).nullable(),
 });
 
 const probeViewSchema = probeResultSchema.extend({ hostId: z.string() });
@@ -443,6 +461,20 @@ export const rpcContract = defineRpcContract({
       overview: overviewSchema,
     }),
   },
+  gateway_settings: {
+    input: z.null(),
+    output: gatewaySettingsSchema,
+  },
+  gateway_settings_set: {
+    input: z.object({
+      type: z.enum(["auto", "mcphub", "metamcp"]).optional(),
+      url: z.string().max(1000).optional(),
+      apiKey: z.string().max(1000).optional(),
+      apiKeyEnv: z.string().max(200).optional(),
+      namespaces: z.string().max(1000).optional(),
+    }),
+    output: gatewaySettingsSchema,
+  },
 });
 
 interface Snapshot {
@@ -483,23 +515,35 @@ export default async function plugin(bb: BbPluginApi) {
   setLang(currentLang);
 
   const settings = bb.settings.define({
+    metamcpType: {
+      type: "string",
+      label: t("Шлюз MCP: тип"),
+      description: t("auto — определить автоматически, mcphub — MCPHub, metamcp — старый MetaMCP."),
+      default: "auto",
+    },
     metamcpUrl: {
       type: "string",
-      label: t("MetaMCP: адрес"),
-      description: t("Например https://metamcp.example.com — каталог покажет серверы за шлюзом."),
+      label: t("Шлюз MCP (MCPHub / MetaMCP): адрес"),
+      description: t("Например http://10.8.0.1:12009 или https://metamcp.example.com — каталог покажет серверы за шлюзом."),
       default: "",
     },
     metamcpApiKey: {
       type: "string",
-      label: t("MetaMCP: API-ключ"),
-      description: t("Ключ вида sk_mt_… из раздела API Keys."),
+      label: t("Шлюз MCP: API-ключ"),
+      description: t("Ключ MCPHub (mcphub_…) или MetaMCP (sk_mt_…)."),
       secret: true,
+      default: "",
+    },
+    metamcpApiKeyEnv: {
+      type: "string",
+      label: t("Шлюз MCP: ключ из Env Catalog"),
+      description: t("Имя записи в Env Catalog (например MCPHUB_API_KEY). Используется, если ключ не вписан вручную."),
       default: "",
     },
     metamcpNamespaces: {
       type: "string",
-      label: t("MetaMCP: namespace'ы"),
-      description: t("Через запятую. По умолчанию secondary."),
+      label: t("Шлюз MCP: группы или namespace'ы"),
+      description: t("Для MCPHub можно оставить пустым (покажет все серверы) или указать группы через запятую. Для MetaMCP — namespace'ы (по умолчанию secondary)."),
       default: "secondary",
     },
     skillsClassifierProvider: {
@@ -760,14 +804,77 @@ export default async function plugin(bb: BbPluginApi) {
     return found;
   }
 
-  // ------------------------------------------------------------- metamcp
+  // ------------------------------------------------------------- metamcp / mcphub
+  const ENV_CATALOG_PLUGIN = "env-catalog";
+  const GATEWAY_ENV_TTL_MS = 10 * 60_000;
+  const gatewayEnvValueSchema = z.object({ value: z.string().nullable() });
+  const gatewayEnvListSchema = z.object({
+    variables: z.array(z.object({ name: z.string(), kind: z.string(), service: z.string().nullable().optional() })),
+  });
+  const gatewayEnvKeys = new Map<string, { at: number; value: string }>();
+
+  function parseGatewayType(raw: string): GatewayType {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === "mcphub" || normalized === "metamcp") return normalized;
+    return "auto";
+  }
+
+  async function readGatewayEnvKey(name: string): Promise<string> {
+    const hit = gatewayEnvKeys.get(name);
+    if (hit !== undefined && Date.now() - hit.at < GATEWAY_ENV_TTL_MS) return hit.value;
+    const read = await bb.sdk.plugins
+      .callRpc({
+        pluginId: ENV_CATALOG_PLUGIN,
+        method: "env_get_value",
+        input: { name },
+        outputSchema: gatewayEnvValueSchema,
+      })
+      .then((record) => (record.value ?? "").trim())
+      .catch((cause: unknown) => {
+        bb.log.warn(`gateway: Env Catalog ${name}: ${cause instanceof Error ? cause.message : String(cause)}`);
+        return "";
+      });
+    gatewayEnvKeys.set(name, { at: Date.now(), value: read });
+    return read;
+  }
+
+  async function listGatewayEnvSecrets(): Promise<Array<{ name: string; service: string }> | null> {
+    try {
+      const list = await bb.sdk.plugins.callRpc({
+        pluginId: ENV_CATALOG_PLUGIN,
+        method: "env_list",
+        input: { kind: "secret" },
+        outputSchema: gatewayEnvListSchema,
+      });
+      return list.variables
+        .map((item) => ({ name: item.name, service: item.service ?? "" }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    } catch {
+      return null;
+    }
+  }
+
+  async function gatewaySettingsView() {
+    const current = await readConfig();
+    return {
+      type: parseGatewayType(current.metamcpType),
+      url: current.metamcpUrl,
+      keySet: current.metamcpApiKey.trim() !== "",
+      keyEnv: current.metamcpApiKeyEnv,
+      namespaces: current.metamcpNamespaces,
+      envSecrets: await listGatewayEnvSecrets(),
+    };
+  }
+
   // Cached in storage so the gateway stays on screen across plugin reloads.
   let metamcpCache: MetaMcpNamespace[] =
     (await bb.storage.kv.get<MetaMcpNamespace[]>("metamcp")) ?? [];
   async function refreshMetaMcp(): Promise<MetaMcpNamespace[]> {
     const current = await readConfig();
     const url = current.metamcpUrl.trim();
-    const key = current.metamcpApiKey.trim();
+    const typedKey = current.metamcpApiKey.trim();
+    const envName = current.metamcpApiKeyEnv.trim();
+    const key = typedKey !== "" ? typedKey : envName !== "" ? await readGatewayEnvKey(envName) : "";
     if (url === "" || key === "") {
       metamcpCache = [];
       await bb.storage.kv.set("metamcp", metamcpCache);
@@ -777,7 +884,8 @@ export default async function plugin(bb: BbPluginApi) {
       .split(",")
       .map((entry) => entry.trim())
       .filter((entry) => entry !== "");
-    metamcpCache = await fetchGateway(url, namespaces.length > 0 ? namespaces : ["secondary"], key);
+    const provider = parseGatewayType(current.metamcpType);
+    metamcpCache = await fetchGateway(url, namespaces, key, undefined, { provider });
     await bb.storage.kv.set("metamcp", metamcpCache);
     return metamcpCache;
   }
@@ -2261,6 +2369,22 @@ export default async function plugin(bb: BbPluginApi) {
       void enabled; // the machine canon is gone; kept for old clients
       return publish();
     },
+    gateway_settings: async () => gatewaySettingsView(),
+    gateway_settings_set: async (input) => {
+      await settings.experimental_set({
+        ...(input.type !== undefined ? { metamcpType: input.type } : {}),
+        ...(input.url !== undefined ? { metamcpUrl: input.url.trim() } : {}),
+        ...(input.apiKey !== undefined ? { metamcpApiKey: input.apiKey.trim(), metamcpApiKeyEnv: "" } : {}),
+        ...(input.apiKeyEnv !== undefined ? { metamcpApiKeyEnv: input.apiKeyEnv.trim(), metamcpApiKey: "" } : {}),
+        ...(input.namespaces !== undefined ? { metamcpNamespaces: input.namespaces.trim() } : {}),
+      });
+      if (input.apiKey !== undefined || input.apiKeyEnv !== undefined) {
+        gatewayEnvKeys.clear();
+      }
+      await refreshMetaMcp();
+      await publish();
+      return gatewaySettingsView();
+    },
   });
 
   // ------------------------------------------------------------- schedule
@@ -2339,10 +2463,22 @@ export default async function plugin(bb: BbPluginApi) {
       }
     }
     for (const namespace of current.metamcp) {
+      const heading =
+        namespace.provider === "mcphub"
+          ? namespace.namespace === "mcphub"
+            ? "MCPHub"
+            : `MCPHub /${namespace.namespace}`
+          : `MetaMCP /${namespace.namespace}`;
       lines.push(
-        `\nMetaMCP /${namespace.namespace}: ` +
+        `\n${heading}: ` +
           (namespace.error === null
-            ? namespace.servers.map((server) => `${server.name}(${server.tools})`).join(", ")
+            ? namespace.servers
+                .map((server) => {
+                  if (server.status === "disabled") return `${server.name} (${t("выкл")})`;
+                  if (server.status === "disconnected") return `${server.name} (${t("не в сети")})`;
+                  return `${server.name}(${server.tools})`;
+                })
+                .join(", ")
             : tp("ошибка {0}", namespace.error)),
       );
     }

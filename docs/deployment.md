@@ -52,7 +52,7 @@ The package manifest declares the BB server, host, and app entry points; its bui
    bb plugin build .
    ```
 
-4. Install the path plugin and reload the registered plugin:
+4. For disposable local sandboxes only (never replace a live hub's managed Git source with a local path), install and reload:
 
    ```sh
    bb plugin install .

@@ -23,6 +23,7 @@ import type {
   OpenCodeModelItem,
 } from "./contract";
 import { agentLabel, supportsDisable } from "./agents";
+import { legacyNamespaceOf, matchesGateway } from "./metamcp";
 import {
   locationPath,
   resolveRowAction,
@@ -305,8 +306,48 @@ function toggleNotice(
 
 /** Достаёт namespace шлюза MetaMCP из url ребёнка вида .../metamcp/<namespace>/... */
 function namespaceOf(server: { url?: string }): string | null {
-  const match = server.url?.match(/\/metamcp\/([^/]+)\//);
-  return match ? match[1] : null;
+  return legacyNamespaceOf(server.url);
+}
+
+type RemoteGateway = Overview["metamcp"][number];
+type RemoteGatewayServer = RemoteGateway["servers"][number];
+
+function gatewayDisplayTitle(remote: RemoteGateway): string {
+  if (remote.provider === "mcphub") {
+    return remote.namespace === "mcphub" ? "MCPHub" : tp("MCPHub · /{0}", remote.namespace);
+  }
+  return tp("Через хаб · /{0}", remote.namespace);
+}
+
+function gatewayManagedTitle(remote: RemoteGateway): string {
+  return remote.provider === "mcphub"
+    ? t("управляется в самом MCPHub")
+    : t("управляется в самом MetaMCP");
+}
+
+function GatewayServerDot({ server }: { server: RemoteGatewayServer }) {
+  if (server.status === undefined) return null;
+  const color =
+    server.status === "connected"
+      ? "bg-success"
+      : server.status === "disconnected"
+        ? "bg-destructive"
+        : "bg-border";
+  const label =
+    server.status === "connected"
+      ? t("подключён")
+      : server.status === "disconnected"
+        ? server.error
+          ? tp("не в сети: {0}", server.error)
+          : t("не в сети")
+        : t("выключен");
+  return (
+    <span
+      className={cn("inline-block size-1.5 shrink-0 rounded-full", color)}
+      title={label}
+      aria-label={label}
+    />
+  );
 }
 
 /** Компактный размер кнопок внутри дерева ветвей. */
@@ -1117,13 +1158,17 @@ function DeviceList({
             {t("Шлюзы")}
           </h2>
 
-          {/* Содержимое хабового namespace одно на все машины: показываем его
-              один раз и подписываем охват, иначе три одинаковых блока читаются
-              как три независимых набора. */}
+          {/* Содержимое хабового шлюза (MCPHub / MetaMCP) одно на все машины: показываем его
+              один раз и подписываем охват, иначе одинаковые блоки читаются
+              как независимые наборы. */}
           {data.metamcp.map((remote) => {
             const linked = data.hosts.filter((machine) =>
-              metamcpStdioServers(data, machine.hostId).some(
-                (server) => namespaceOf(server) === remote.namespace,
+              machine.agents.some(
+                (agent) =>
+                  agent.installed &&
+                  agent.servers.some(
+                    (server) => server.disabled !== true && matchesGateway(server, remote),
+                  ),
               ),
             );
             const everywhere = linked.length === data.hosts.length && linked.length > 0;
@@ -1134,10 +1179,10 @@ function DeviceList({
                   ? t("есть на всех машинах")
                   : tp("есть на: {0}", linked.map((machine) => machine.name).join(", "));
             return (
-              <div key={remote.namespace} className="rounded-md border border-dashed px-2 py-2">
+              <div key={`${remote.provider ?? "metamcp"}:${remote.namespace}`} className="rounded-md border border-dashed px-2 py-2">
                 <span className="flex items-center gap-2 text-sm">
                   <Icon name="Cloud" className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{tp("Через хаб · /{0}", remote.namespace)}</span>
+                  <span className="truncate">{gatewayDisplayTitle(remote)}</span>
                 </span>
                 <span
                   className={`mt-0.5 block pl-6 text-xs ${
@@ -1155,9 +1200,25 @@ function DeviceList({
                     <li className="text-xs text-muted-foreground">{t("пусто")}</li>
                   ) : (
                     remote.servers.map((inner) => (
-                      <li key={inner.name} className="truncate text-xs text-foreground/80">
-                        {inner.name}
-                        <span className="ml-1 text-muted-foreground opacity-70">{inner.tools}</span>
+                      <li
+                        key={inner.name}
+                        className={cn(
+                          "flex items-center gap-1.5 truncate text-xs",
+                          inner.status === "disabled"
+                            ? "text-muted-foreground"
+                            : "text-foreground/80",
+                        )}
+                        title={inner.error ?? undefined}
+                      >
+                        <GatewayServerDot server={inner} />
+                        <span className="truncate">{inner.name}</span>
+                        {inner.status === "disabled" ? (
+                          <span className="text-muted-foreground opacity-70">{t("выкл")}</span>
+                        ) : inner.status === "disconnected" ? (
+                          <span className="text-destructive opacity-80">{t("не в сети")}</span>
+                        ) : (
+                          <span className="text-muted-foreground opacity-70">{inner.tools}</span>
+                        )}
                       </li>
                     ))
                   )}
@@ -1237,6 +1298,9 @@ function CatalogTable({
 }) {
   // Удаление с машин подтверждается вторым нажатием на ту же кнопку.
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const toggleExpanded = (name: string) =>
+    setExpanded((prev) => ({ ...prev, [name]: !prev[name] }));
   const machine =
     selected === null
       ? null
@@ -1258,7 +1322,7 @@ function CatalogTable({
       <p className="max-w-2xl text-sm text-muted-foreground">
         {data.pending.length > 0
           ? t("Пусто. Примите серверы из списка ниже — они станут общим стандартом для всех машин.")
-          : t("Пока пусто. Плагин не придумывает серверы сам: настройте MCP-сервер в любом CLI (Claude Code, Codex, OpenCode, Cursor…) и нажмите «Обновить» — он появится в списке «Новые», и оттуда его можно сделать общим для всех машин. Если серверы живут за шлюзом MetaMCP, укажите его адрес и ключ в настройках плагина.")}
+          : t("Пока пусто. Плагин не придумывает серверы сам: настройте MCP-сервер в любом CLI (Claude Code, Codex, OpenCode, Cursor…) и нажмите «Обновить» — он появится в списке «Новые», и оттуда его можно сделать общим для всех машин. Если серверы живут за шлюзом MCPHub или MetaMCP, укажите его адрес и ключ в настройках плагина.")}
       </p>
     );
   }
@@ -1289,9 +1353,12 @@ function CatalogTable({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {data.catalog.map((entry) => (
-              <TableRow key={entry.name} className="group">
-                <TableCell className="max-w-[min(18rem,70vw)] px-3 py-2.5" title={describe(entry.spec)}>
+            {data.catalog.flatMap((entry) => {
+              const remote =
+                data.metamcp.find((item) => matchesGateway(entry.spec, item)) ?? null;
+              const isExpanded = remote !== null && expanded[entry.name] === true;
+              const nameContent = (
+                <div className="min-w-0">
                   <div
                     className={cn(
                       "flex items-center gap-1.5 text-sm font-medium",
@@ -1306,80 +1373,169 @@ function CatalogTable({
                       }
                     />
                     {entry.name}
+                    {remote !== null ? (
+                      <Badge
+                        variant="outline"
+                        className="whitespace-nowrap px-1.5 py-0 text-[10px] font-medium text-muted-foreground"
+                      >
+                        {remote.provider === "mcphub" ? "MCPHub" : t("шлюз")}
+                      </Badge>
+                    ) : null}
                   </div>
                   <div className="mt-0.5 truncate text-xs text-muted-foreground">
                     {describe(entry.spec)}
                   </div>
-                </TableCell>
-                {columns.map((column) => (
-                  <TableCell
-                    key={column.id}
-                    className="px-3 py-2.5 text-center"
-                  >
-                    <span className="inline-flex justify-center">
-                      <StateDot
-                        state={
-                          machine === null
-                            ? hostState(
-                                data.hosts.find(
-                                  (item) => item.hostId === column.id,
-                                )!,
-                                entry,
-                              )
-                            : agentState(
-                                machine.agents.find(
-                                  (agent) => agent.kind === column.id,
-                                )!,
-                                entry,
-                              )
-                        }
-                      />
-                    </span>
-                  </TableCell>
-                ))}
-                <TableCell className="px-3 py-2.5 text-right text-xs text-muted-foreground">
-                  {entry.scope === "local-only" ? t("локальный") : null}
-                </TableCell>
-                <TableCell className="px-2 py-2.5 text-right">
-                  <span className={ROW_ACTIONS}>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="size-7 text-muted-foreground hover:text-foreground"
-                      aria-label={tp("Убрать {0} из каталога, на машинах оставить", entry.name)}
-                      disabled={busy}
-                      onClick={() => onRemove(entry.name)}
-                    >
-                      <Icon name="Trash2" className="size-4" />
-                    </Button>
-                    {confirming === entry.name ? (
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        disabled={busy}
-                        onClick={() => {
-                          setConfirming(null);
-                          onPurge(entry.name);
-                        }}
+                </div>
+              );
+              const rows: ReactNode[] = [
+                <TableRow key={entry.name} className="group">
+                  <TableCell className="max-w-[min(18rem,70vw)] px-3 py-2.5" title={describe(entry.spec)}>
+                    {remote !== null ? (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(entry.name)}
+                        aria-expanded={isExpanded}
+                        className="flex w-full cursor-pointer items-start gap-1.5 text-left"
                       >
-                        {t("Точно?")}
-                      </Button>
+                        <Icon
+                          name={isExpanded ? "ChevronDown" : "ChevronRight"}
+                          className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                        />
+                        {nameContent}
+                      </button>
                     ) : (
+                      nameContent
+                    )}
+                  </TableCell>
+                  {columns.map((column) => (
+                    <TableCell
+                      key={column.id}
+                      className="px-3 py-2.5 text-center"
+                    >
+                      <span className="inline-flex justify-center">
+                        <StateDot
+                          state={
+                            machine === null
+                              ? hostState(
+                                  data.hosts.find(
+                                    (item) => item.hostId === column.id,
+                                  )!,
+                                  entry,
+                                )
+                              : agentState(
+                                  machine.agents.find(
+                                    (agent) => agent.kind === column.id,
+                                  )!,
+                                  entry,
+                                )
+                          }
+                        />
+                      </span>
+                    </TableCell>
+                  ))}
+                  <TableCell className="px-3 py-2.5 text-right text-xs text-muted-foreground">
+                    {entry.scope === "local-only" ? t("локальный") : null}
+                  </TableCell>
+                  <TableCell className="px-2 py-2.5 text-right">
+                    <span className={ROW_ACTIONS}>
                       <Button
                         size="icon"
                         variant="ghost"
-                        className="size-7 text-muted-foreground hover:text-destructive"
-                        aria-label={tp("Удалить {0} со всех машин", entry.name)}
+                        className="size-7 text-muted-foreground hover:text-foreground"
+                        aria-label={tp("Убрать {0} из каталога, на машинах оставить", entry.name)}
                         disabled={busy}
-                        onClick={() => setConfirming(entry.name)}
+                        onClick={() => onRemove(entry.name)}
                       >
-                        <Icon name="CircleX" className="size-4" />
+                        <Icon name="Trash2" className="size-4" />
                       </Button>
-                    )}
-                  </span>
-                </TableCell>
-              </TableRow>
-            ))}
+                      {confirming === entry.name ? (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={busy}
+                          onClick={() => {
+                            setConfirming(null);
+                            onPurge(entry.name);
+                          }}
+                        >
+                          {t("Точно?")}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-7 text-muted-foreground hover:text-destructive"
+                          aria-label={tp("Удалить {0} со всех машин", entry.name)}
+                          disabled={busy}
+                          onClick={() => setConfirming(entry.name)}
+                        >
+                          <Icon name="CircleX" className="size-4" />
+                        </Button>
+                      )}
+                    </span>
+                  </TableCell>
+                </TableRow>,
+              ];
+
+              if (isExpanded && remote !== null) {
+                const spanTail = columns.length + 1;
+                if (remote.error !== null) {
+                  rows.push(
+                    <TableRow key={`${entry.name}-gw-error`} className="hover:bg-transparent">
+                      <TableCell colSpan={spanTail + 2} className="py-1.5 pl-8 pr-3 text-xs text-destructive">
+                        {t("ошибка")}: {remote.error}
+                      </TableCell>
+                    </TableRow>,
+                  );
+                } else if (remote.servers.length === 0) {
+                  rows.push(
+                    <TableRow key={`${entry.name}-gw-empty`} className="hover:bg-transparent">
+                      <TableCell colSpan={spanTail + 2} className="py-1.5 pl-8 pr-3 text-xs text-muted-foreground">
+                        {t("пусто")}
+                      </TableCell>
+                    </TableRow>,
+                  );
+                } else {
+                  for (const inner of remote.servers) {
+                    rows.push(
+                      <TableRow
+                        key={`${entry.name}-gw-${inner.name}`}
+                        className="border-0 hover:bg-transparent"
+                        title={inner.error ?? gatewayManagedTitle(remote)}
+                      >
+                        <TableCell className="py-0 pl-7 pr-3">
+                          <span className="flex items-center gap-1.5 border-l border-border/60 py-1.5 pl-3 text-xs text-muted-foreground">
+                            <GatewayServerDot server={inner} />
+                            <span
+                              className={cn(
+                                "truncate",
+                                inner.status === "disabled" ? "opacity-60" : "text-foreground/80",
+                              )}
+                            >
+                              {inner.name}
+                            </span>
+                            {inner.status === "disconnected" && inner.error ? (
+                              <span className="truncate text-destructive">{inner.error}</span>
+                            ) : null}
+                          </span>
+                        </TableCell>
+                        <TableCell colSpan={columns.length} className="py-0.5" />
+                        <TableCell className="py-0.5 px-3 text-right text-xs text-muted-foreground">
+                          {inner.status === "disabled"
+                            ? t("выкл")
+                            : inner.status === "disconnected"
+                              ? t("не в сети")
+                              : inner.tools}
+                        </TableCell>
+                        <TableCell className="py-0.5" />
+                      </TableRow>,
+                    );
+                  }
+                }
+              }
+
+              return rows;
+            })}
           </TableBody>
         </Table>
       </CollectionFrame>
@@ -1464,10 +1620,13 @@ function PendingRow({
   onToggleEnabled: (item: Pending, enabled: boolean) => void;
   disabled: boolean;
 }): ReactNode[] {
-  const namespace = item.role === "gateway" ? namespaceOf(item.spec) : null;
+  const matchedRemote =
+    item.role === "gateway"
+      ? (data.metamcp.find((entry) => matchesGateway(item.spec, entry)) ?? null)
+      : null;
   const isLauncher =
     item.role === "gateway" && GATEWAY_LAUNCHER.test(item.spec.command ?? "");
-  const expandable = treeEnabled && (namespace !== null || isLauncher);
+  const expandable = treeEnabled && (matchedRemote !== null || isLauncher);
   const enabledState = occurrencesEnabledState(item);
   const isDisabled = enabledState === "disabled";
   const togglable = hasTogglable(item);
@@ -1634,16 +1793,12 @@ function PendingRow({
 
   if (!expandable || !rowExpanded) return rows;
 
-  if (namespace !== null) {
-    const remote =
-      data.metamcp.find((entry) => entry.namespace === namespace) ?? null;
-    if (remote === null) {
-      // Нет данных с MetaMCP — ничего не показываем, чем гадать.
-    } else if (remote.error !== null) {
+  if (matchedRemote !== null) {
+    if (matchedRemote.error !== null) {
       rows.push(
         <TableRow key={`${item.name}-error`} className="hover:bg-transparent">
           <TableCell className="py-1.5 pl-6 pr-3 text-xs text-destructive">
-            {t("ошибка")}: {remote.error}
+            {t("ошибка")}: {matchedRemote.error}
           </TableCell>
           <TableCell className="py-1.5" />
           <TableCell className="py-1.5" />
@@ -1651,19 +1806,30 @@ function PendingRow({
         </TableRow>,
       );
     } else {
-      for (const inner of remote.servers) {
+      for (const inner of matchedRemote.servers) {
         rows.push(
           <TableRow
             key={`${item.name}-${inner.name}`}
             className="hover:bg-transparent"
-            title={t("управляется в самом MetaMCP")}
+            title={inner.error ?? gatewayManagedTitle(matchedRemote)}
           >
             <TableCell className="py-1 pl-6 pr-3 text-xs text-muted-foreground">
-              {inner.name}
+              <span className="inline-flex items-center gap-1.5">
+                <GatewayServerDot server={inner} />
+                <span className={inner.status === "disabled" ? "opacity-60" : undefined}>
+                  {inner.name}
+                </span>
+              </span>
             </TableCell>
-            <TableCell className="py-1" />
+            <TableCell className="py-1 text-xs text-destructive">
+              {inner.status === "disconnected" && inner.error ? inner.error : null}
+            </TableCell>
             <TableCell className="py-1 px-3 text-right text-xs text-muted-foreground">
-              {inner.tools}
+              {inner.status === "disabled"
+                ? t("выкл")
+                : inner.status === "disconnected"
+                  ? t("не в сети")
+                  : inner.tools}
             </TableCell>
             <TableCell className="py-1" />
           </TableRow>,

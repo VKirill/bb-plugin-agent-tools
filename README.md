@@ -6,7 +6,13 @@ Agent Tools is a BB plugin for agent skills and MCP servers across connected mac
 
 ## Install
 
-In BB, search the plugin marketplace for **Agent Tools**. To install from source:
+In BB, install **Agent Tools** from the plugin marketplace or directly from GitHub:
+
+```sh
+bb plugin install git:https://github.com/VKirill/bb-plugin-agent-tools.git
+```
+
+For local development in a disposable sandbox only (never leave a local `path:` install on a live BB hub):
 
 ```sh
 git clone https://github.com/VKirill/bb-plugin-agent-tools.git

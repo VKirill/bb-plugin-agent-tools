@@ -500,6 +500,7 @@ export const EN: Record<string, string> = {
   "неизвестный агент": "unknown agent",
   "папка не найдена": "folder not found",
   "скилл уже в каноне": "the skill is already in the canon",
+  "этот скилл ставит bb CLI — плагин его не трогает": "the bb CLI installs this skill — the plugin leaves it alone",
   "скилл не найден в папке": "the skill is not in this folder",
   "в папке нет SKILL.md": "the folder has no SKILL.md",
   "в каноне нет такого скилла": "the canon has no such skill",
@@ -852,4 +853,45 @@ export const EN: Record<string, string> = {
   "Обновление карточек запущено в фоне.": "Card refresh started in the background.",
   "Навыки: {0}. Карточек: свежих {1}, устаревших {2}, ручных {3}, нет {4}": "Skills: {0}. Cards: fresh {1}, stale {2}, manual {3}, missing {4}",
   "Журнал подбора пуст": "The suggestion log is empty",
+  // --- MCPHub / MetaMCP gateway ------------------------------------------
+  "Шлюз MCP: тип": "MCP gateway: type",
+  "auto — определить автоматически, mcphub — MCPHub, metamcp — старый MetaMCP.":
+    "auto — detect automatically, mcphub — MCPHub, metamcp — legacy MetaMCP.",
+  "Шлюз MCP (MCPHub / MetaMCP): адрес": "MCP gateway (MCPHub / MetaMCP): address",
+  "Например http://10.8.0.1:12009 или https://metamcp.example.com — каталог покажет серверы за шлюзом.":
+    "For example http://10.8.0.1:12009 or https://metamcp.example.com — the catalogue will show the servers behind the gateway.",
+  "Шлюз MCP: API-ключ": "MCP gateway: API key",
+  "Ключ MCPHub (mcphub_…) или MetaMCP (sk_mt_…).": "MCPHub (mcphub_…) or MetaMCP (sk_mt_…) key.",
+  "Шлюз MCP: ключ из Env Catalog": "MCP gateway: key from Env Catalog",
+  "Имя записи в Env Catalog (например MCPHUB_API_KEY). Используется, если ключ не вписан вручную.":
+    "Env Catalog record name (for example MCPHUB_API_KEY). Used when no key is typed in.",
+  "Шлюз MCP: группы или namespace'ы": "MCP gateway: groups or namespaces",
+  "Для MCPHub можно оставить пустым (покажет все серверы) или указать группы через запятую. Для MetaMCP — namespace'ы (по умолчанию secondary).":
+    "Leave empty for MCPHub to show all servers, or list groups separated by commas. For MetaMCP — namespaces (defaults to secondary).",
+  "Шлюз MCP (MCPHub / MetaMCP)": "MCP gateway (MCPHub / MetaMCP)",
+  "Каталог показывает серверы за шлюзом и их статус. Поддерживаются MCPHub и старый MetaMCP.":
+    "The catalogue shows the servers behind the gateway and their status. Supports MCPHub and legacy MetaMCP.",
+  "Тип шлюза": "Gateway type",
+  "«Авто» определяет MCPHub или MetaMCP по адресу, ключу и ответу API.":
+    "“Auto” detects MCPHub or MetaMCP from the address, key, and API response.",
+  "Авто": "Auto",
+  "Адрес шлюза": "Gateway address",
+  "Например http://10.8.0.1:12009 или https://metamcp.example.com.":
+    "For example http://10.8.0.1:12009 or https://metamcp.example.com.",
+  "API-ключ шлюза": "Gateway API key",
+  "Ключ MCPHub (mcphub_…) или MetaMCP (sk_mt_…). Можно выбрать запись из Env Catalog.":
+    "MCPHub (mcphub_…) or MetaMCP (sk_mt_…) key. You can pick a record from Env Catalog.",
+  "Группы MCPHub": "MCPHub groups",
+  "Группы / namespace'ы": "Groups / namespaces",
+  "Необязательно: пустое поле покажет все серверы MCPHub, иначе — перечисленные группы через запятую.":
+    "Optional: leave empty to show all MCPHub servers, or list groups separated by commas.",
+  "Через запятую. Для MCPHub можно оставить пустым, для MetaMCP по умолчанию secondary.":
+    "Comma separated. Leave empty for MCPHub; defaults to secondary for MetaMCP.",
+  "MCPHub · /{0}": "MCPHub · /{0}",
+  "управляется в самом MCPHub": "managed inside MCPHub",
+  "не в сети": "offline",
+  "не в сети: {0}": "offline: {0}",
+  "выкл": "off",
+  "Пока пусто. Плагин не придумывает серверы сам: настройте MCP-сервер в любом CLI (Claude Code, Codex, OpenCode, Cursor…) и нажмите «Обновить» — он появится в списке «Новые», и оттуда его можно сделать общим для всех машин. Если серверы живут за шлюзом MCPHub или MetaMCP, укажите его адрес и ключ в настройках плагина.":
+    "Nothing here yet. The plugin does not invent servers: configure an MCP server in any CLI (Claude Code, Codex, OpenCode, Cursor…) and press “Refresh” — it shows up under “New”, and from there you can make it the standard for every machine. If your servers live behind an MCPHub or MetaMCP gateway, put its address and key into the plugin settings.",
 };

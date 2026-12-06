@@ -13,7 +13,7 @@ import { AGENTS, EXTRA_CLI_BINS, type AgentConfigFile } from "./agents.js";
 import { hostContract, type DetectedAgent, type McpServer, type OpenCodeScan, type OpenCodeApplyResult, type HostCliPluginsScan, type OpenCodeOp, type SkillsScan } from "./contract.js";
 import { fromDialect, mergeEntry, toDialect } from "./normalize.js";
 import { readServers, removeServer, upsertServer } from "./toml-mcp.js";
-import { locationPolicy, planFanOut, type FanOutOp, type FanOutState, type SkillActionMode } from "./skills.js";
+import { isBbOwnSkill, locationPolicy, planFanOut, type FanOutOp, type FanOutState, type SkillActionMode } from "./skills.js";
 import { binCandidates, wrapForWindows } from "./platform.js";
 import { execFileOutput, resolveGitBin, runGit } from "./skills-sync.js";
 import { copySkillTree, isSkillJunk, measureBbTree, SKILL_TAR_EXCLUDES } from "./skill-tree.js";
@@ -490,6 +490,7 @@ async function adoptSkill(
   const location = SKILL_LOCATIONS.find((item) => item.id === locationId);
   if (location === undefined) return { ok: false, error: "неизвестная папка" };
   if (locationId === "agents") return { ok: false, error: "скилл уже в каноне" };
+  if (isBbOwnSkill(name)) return { ok: false, error: "этот скилл ставит bb CLI — плагин его не трогает" };
   const policy = locationPolicy(locationId);
   // Папка со своим реестром (BB) — только руками её хозяина: замена реальной
   // папки симлинком выкидывает скилл из реестра bb-user.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.2.37
+
+- Добавлена поддержка шлюза **MCPHub** (`samanhappy/mcphub`) наряду со старым MetaMCP: автоопределение типа по адресу, ключу и ответу `/api/servers`, чтение статусов серверов (подключён / не в сети / выключен), ошибок и числа инструментов, поддержка групп `/api/groups`.
+- В настройках плагина появился блок «Шлюз MCP (MCPHub / MetaMCP)» с выбором типа (`auto` / `mcphub` / `metamcp`), адресом, группами и выбором API-ключа из Env Catalog (`metamcpApiKeyEnv`, например `MCPHUB_API_KEY`).
+- В каталоге, списке новых серверов и боковой колонке шлюзов серверы за MCPHub раскрываются с точками состояния и охватом по машинам, а `bb tools status` выводит их в компактном виде.
+- Навык `bb-cli`, который устанавливает сам `bb CLI`, не попадает в раскатку, очистку и перенос на хаб — плагин оставляет его на машинах без изменений.
+
 ## 0.2.36
 
 - The bundled Agent Tools skill now guides scoped installs: one hub copy, section/project/global selection, preserved overrides, and verification without installing anything in the project directory.

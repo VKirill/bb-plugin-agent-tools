@@ -277,3 +277,18 @@ test("сервер BB: мусор в копии — перекладываем; 
     ["a:mirror", "huge:blocked"],
   );
 });
+
+test("навык bb-cli ставит сам bb CLI: раскатка его не зеркалит, не связывает и не убирает", () => {
+  const plan = planFanOut({
+    canonicalPath: CANON,
+    locations: [
+      scan("agents", CANON, [dir("bb-cli", "h1")]),
+      scan("claude", CLAUDE, [dir("bb-cli", "h2"), link("bb-cli-old", `${CANON}/bb-cli-old`)]),
+      scan("bb", BB, []),
+    ],
+    pluginNames: [],
+    state: { entries: { "bb-cli": { hash: "h1", mirrored: true } } },
+  });
+  assert.equal(plan.ops.some((op) => op.name === "bb-cli"), false);
+  assert.equal("bb-cli" in plan.nextState.entries, false);
+});

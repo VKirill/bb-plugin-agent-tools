@@ -40,6 +40,15 @@ type Settings = {
   projects: Array<{ id: string; name: string }>;
 };
 
+type GatewaySettings = {
+  type: "auto" | "mcphub" | "metamcp";
+  url: string;
+  keySet: boolean;
+  keyEnv: string;
+  namespaces: string;
+  envSecrets: Array<{ name: string; service: string }> | null;
+};
+
 type ModelOption = { id: string; label: string; description: string };
 
 function Field({ label, hint, children, htmlFor }: { label: ReactNode; hint?: string; children: ReactNode; htmlFor?: string }) {
@@ -61,6 +70,7 @@ const selectClass = "at-raised h-9 w-full max-w-md rounded-[8px] border border-i
 export function SettingsPage() {
   const rpc = useRpc<typeof rpcContract>();
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [gateway, setGateway] = useState<GatewaySettings | null>(null);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,9 +78,11 @@ export function SettingsPage() {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    void rpc
-      .call("skills_settings", null)
-      .then(setSettings)
+    void Promise.all([rpc.call("skills_settings", null), rpc.call("gateway_settings", null)])
+      .then(([skillsData, gatewayData]) => {
+        setSettings(skillsData);
+        setGateway(gatewayData);
+      })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)));
   }, [rpc]);
 
@@ -95,6 +107,23 @@ export function SettingsPage() {
       setSaved(false);
       try {
         setSettings(await rpc.call("skills_settings_set", patch));
+        setSaved(true);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [rpc],
+  );
+
+  const saveGateway = useCallback(
+    async (patch: Parameters<typeof rpc.call<"gateway_settings_set">>[1]) => {
+      setBusy(true);
+      setError(null);
+      setSaved(false);
+      try {
+        setGateway(await rpc.call("gateway_settings_set", patch));
         setSaved(true);
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause));
@@ -178,6 +207,96 @@ export function SettingsPage() {
           </Field>
         </div>
       </section>
+
+      {gateway === null ? null : (
+        <section className="at-panel">
+          <div className="at-panel-head">
+            <h2 className="text-sm font-medium">{t("Шлюз MCP (MCPHub / MetaMCP)")}</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {t("Каталог показывает серверы за шлюзом и их статус. Поддерживаются MCPHub и старый MetaMCP.")}
+            </p>
+          </div>
+          <div className="at-panel-body space-y-5 p-4">
+            <Field label={t("Тип шлюза")} hint={t("«Авто» определяет MCPHub или MetaMCP по адресу, ключу и ответу API.")}>
+              <div role="group" aria-label={t("Тип шлюза")} className="at-seg">
+                {(
+                  [
+                    ["auto", t("Авто")],
+                    ["mcphub", "MCPHub"],
+                    ["metamcp", "MetaMCP"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={gateway.type === value}
+                    disabled={busy}
+                    className="at-seg-item h-7 rounded-[6px] px-3 text-xs"
+                    onClick={() => void saveGateway({ type: value })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </Field>
+
+            <Field
+              label={t("Адрес шлюза")}
+              hint={t("Например http://10.8.0.1:12009 или https://metamcp.example.com.")}
+              htmlFor="at-gateway-url"
+            >
+              <Input
+                key={gateway.url}
+                id="at-gateway-url"
+                className="h-9 max-w-md"
+                placeholder="http://10.8.0.1:12009"
+                defaultValue={gateway.url}
+                disabled={busy}
+                onBlur={(event) => {
+                  const value = event.target.value.trim();
+                  if (value !== gateway.url) void saveGateway({ url: value });
+                }}
+              />
+            </Field>
+
+            <SecretField
+              id="at-gateway-key"
+              label={t("API-ключ шлюза")}
+              hint={t("Ключ MCPHub (mcphub_…) или MetaMCP (sk_mt_…). Можно выбрать запись из Env Catalog.")}
+              keySet={gateway.keySet}
+              keyEnv={gateway.keyEnv}
+              envSecrets={gateway.envSecrets}
+              match={/mcphub|metamcp/iu}
+              busy={busy}
+              onSave={(apiKey) => void saveGateway({ apiKey })}
+              onPickEnv={(apiKeyEnv) => void saveGateway({ apiKeyEnv })}
+            />
+
+            <Field
+              label={gateway.type === "mcphub" ? t("Группы MCPHub") : t("Группы / namespace'ы")}
+              hint={
+                gateway.type === "mcphub"
+                  ? t("Необязательно: пустое поле покажет все серверы MCPHub, иначе — перечисленные группы через запятую.")
+                  : t("Через запятую. Для MCPHub можно оставить пустым, для MetaMCP по умолчанию secondary.")
+              }
+              htmlFor="at-gateway-namespaces"
+            >
+              <Input
+                key={gateway.namespaces}
+                id="at-gateway-namespaces"
+                className="h-9 max-w-md"
+                placeholder={gateway.type === "mcphub" ? "" : "secondary"}
+                defaultValue={gateway.namespaces}
+                disabled={busy}
+                onBlur={(event) => {
+                  const value = event.target.value.trim();
+                  if (value !== gateway.namespaces) void saveGateway({ namespaces: value });
+                }}
+              />
+            </Field>
+          </div>
+        </section>
+      )}
 
       <section className="at-panel">
         <div className="at-panel-head">

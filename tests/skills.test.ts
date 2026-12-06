@@ -301,3 +301,12 @@ test("в $ идёт размер копии BB, если она есть", () =>
   assert.equal(bbInjectBytes(1_000, 0), 1_000);
   assert.equal(bbInjectBytes(1_000, null), 1_000);
 });
+
+test("навык bb-cli в списке не появляется и действий над ним нет", () => {
+  const rows = computeSkillRows(CANON, [
+    scan("agents", CANON, [dir("bb-cli", "h1")]),
+    scan("claude", "/home/u/.claude/skills", [dir("bb-cli", "h1")]),
+    scan("codex", "/home/u/.codex/skills", [dir("bb-cli", "h2")]),
+  ]);
+  assert.deepEqual(rows, []);
+});

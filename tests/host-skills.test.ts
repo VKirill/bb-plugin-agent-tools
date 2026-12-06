@@ -46,6 +46,23 @@ test("count and clean CLI skill folders, keeping what the CLI owns", async () =>
   assert.equal(existsSync(path.join(home, ".agents/skills-on-hub")), true);
 });
 
+test("cleanup never moves the skills the bb CLI installs", async () => {
+  const home = fakeHome();
+  skill(path.join(home, ".agents/skills"), "bb-cli");
+  skill(path.join(home, ".claude/skills"), "bb-cli");
+  const counts = await countSkillHomes(home);
+  assert.deepEqual(
+    counts.map((item) => [item.id, item.skills, item.links]),
+    [["agents", 2, 0], ["claude", 0, 1], ["bb", 1, 0]],
+  );
+  const done = await cleanupSkillHomes(false, home);
+  assert.deepEqual(done.errors, []);
+  assert.equal(existsSync(path.join(home, ".agents/skills/bb-cli/SKILL.md")), true);
+  assert.equal(existsSync(path.join(home, ".claude/skills/bb-cli/SKILL.md")), true);
+  assert.equal(existsSync(path.join(done.backup as string, "agents/bb-cli")), false);
+  assert.deepEqual(await countSkillHomes(home), []);
+});
+
 test("a protected folder (the hub canon) is never counted, listed or moved", async () => {
   const home = fakeHome();
   const canon = path.join(home, ".bb/skills");

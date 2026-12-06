@@ -2,6 +2,7 @@ import { cp, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeF
 import os from "node:os";
 import path from "node:path";
 import { SKILL_TAR_EXCLUDES } from "./skill-tree.ts";
+import { isBbOwnSkill } from "./skills.ts";
 import { execFileOutput } from "./skills-sync.ts";
 
 /**
@@ -98,9 +99,10 @@ export async function unpackSkill(
 
 export type HomeCount = { id: string; path: string; skills: number; links: number };
 
+/** Skill entries of a CLI folder, minus hidden ones, CLI-owned ones and skills the bb CLI installs. */
 async function entriesOf(dir: string, keep: readonly string[]): Promise<string[]> {
   return (await readdir(dir).catch(() => [] as string[])).filter(
-    (name) => !name.startsWith(".") && !keep.includes(name),
+    (name) => !name.startsWith(".") && !keep.includes(name) && !isBbOwnSkill(name),
   );
 }
 
@@ -180,8 +182,6 @@ const OWNED_ROOTS = [
   ".bb-machines",
   ".bb/plugins",
 ];
-/** Skills BB writes on every machine by itself. */
-const BB_OWN_SKILLS = new Set(["bb-cli"]);
 
 export async function listMachineSkills(home = os.homedir(), protect: ProtectEntry[] = []): Promise<FoundSkill[]> {
   const roots = await protectedRoots(protect);
@@ -193,7 +193,6 @@ export async function listMachineSkills(home = os.homedir(), protect: ProtectEnt
     const dir = path.join(home, location.path);
     if (await isProtected(dir, roots)) continue;
     for (const name of await entriesOf(dir, location.keep)) {
-      if (BB_OWN_SKILLS.has(name)) continue;
       const real = await realpath(path.join(dir, name)).catch(() => null);
       if (real === null || owned.some((root) => `${real}${path.sep}`.startsWith(root))) continue;
       const info = await stat(path.join(real, "SKILL.md")).catch(() => null);
@@ -210,8 +209,8 @@ export type CleanupResult = { backup: string | null; moved: Array<{ id: string; 
 
 /**
  * Moves every skill out of the CLI folders into one dated backup folder.
- * Folders the CLI owns (`~/.claude/skills/synced`, `~/.codex/skills/.system`)
- * and hidden entries stay. Nothing is deleted.
+ * Folders the CLI owns (`~/.claude/skills/synced`, `~/.codex/skills/.system`),
+ * skills the bb CLI installs (`bb-cli`) and hidden entries stay. Nothing is deleted.
  */
 export async function cleanupSkillHomes(dryRun: boolean, home = os.homedir(), protect: ProtectEntry[] = []): Promise<CleanupResult> {
   const roots = await protectedRoots(protect);
