@@ -80,6 +80,8 @@ export function agentOnlyBlock(text: string): DispatchBlock {
 export class SkillDispatchInjector {
   private readonly decided = new Set<string>();
   private readonly inflight = new Set<string>();
+  /** Rows whose hold moved to this plugin while `onQueued` was already running. */
+  private readonly ownedInflight = new Set<string>();
   private readonly hiddenThreads = new Set<string>();
   /** Threads the hook already saw as visible: no lookup needed on the queue. */
   private readonly visibleThreads = new Set<string>();
@@ -116,10 +118,19 @@ export class SkillDispatchInjector {
     return { action: "wait", reason: deps.waitReason(), sendAt: row.createdAt + BUDGET_MS };
   }
 
+  private isOwnHold(row: QueuedRow): boolean {
+    return row.waitingOn?.kind === "plugin" && row.waitingOn.pluginId === this.deps.pluginId;
+  }
+
   /** `message.queued` listener. */
   async onQueued(row: QueuedRow): Promise<void> {
     const { deps } = this;
-    if (this.decided.has(row.id) || this.inflight.has(row.id)) return;
+    if (this.inflight.has(row.id)) {
+      if (this.isOwnHold(row)) this.ownedInflight.add(row.id);
+      return;
+    }
+    if (this.decided.has(row.id)) return;
+    if (deps.enabled() === false && !this.isOwnHold(row)) return;
     const text = visibleText(row.content);
     const skip =
       row.initiator !== "user" ||
@@ -132,7 +143,7 @@ export class SkillDispatchInjector {
       // message, say); the hook now passes such a row, so ask core again at once
       // instead of letting it sit until the deadline. Only our own holds: a row
       // another plugin holds is that plugin's to release.
-      if (row.waitingOn?.kind === "plugin" && row.waitingOn.pluginId === deps.pluginId) {
+      if (this.isOwnHold(row)) {
         this.markDecided(row.id);
         await deps.recheck().catch(() => undefined);
       }
@@ -160,8 +171,12 @@ export class SkillDispatchInjector {
       deps.log(`skill suggest on dispatch: ${cause instanceof Error ? cause.message : String(cause)}`);
     } finally {
       this.inflight.delete(row.id);
+      const owned = this.isOwnHold(row) || this.ownedInflight.delete(row.id);
       this.markDecided(row.id);
-      if (row.waitingOn?.kind === "plugin") await deps.recheck().catch(() => undefined);
+      // Only release rows held by this plugin: rechecking another plugin's hold
+      // causes core to re-queue it and start a 1 s pacing cooldown that can drop
+      // the holding plugin's own recheck.
+      if (owned) await deps.recheck().catch(() => undefined);
     }
   }
 

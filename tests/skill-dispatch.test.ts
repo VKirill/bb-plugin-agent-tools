@@ -189,3 +189,41 @@ test("child threads started by an agent or plugin are not analyzed", () => {
   const { injector } = setup();
   assert.equal(injector.decide(ctx({ thread: { id: "thr_child", visibility: "visible", parentThreadId: "thr_parent" } })).action, "proceed");
 });
+
+test("rows held by another plugin never trigger our recheck when disabled or enabled", async () => {
+  let ensureCalls = 0;
+  const off = setup({
+    enabled: () => false,
+    ensureEnabled: async () => {
+      ensureCalls++;
+      return false;
+    },
+  });
+  await off.injector.onQueued(row({ id: "q_foreign_off", waitingOn: { kind: "plugin", pluginId: "hindsight-memory" } }));
+  assert.equal(ensureCalls, 0);
+  assert.equal(off.calls.recheck, 0);
+
+  const on = setup();
+  await on.injector.onQueued(row({ id: "q_foreign_on", waitingOn: { kind: "plugin", pluginId: "hindsight-memory" } }));
+  assert.equal(on.calls.suggest.length, 1);
+  assert.equal(on.calls.update.length, 1);
+  assert.equal(on.calls.recheck, 0);
+});
+
+test("recheck still fires if a foreign hold transfers to us while suggest is running", async () => {
+  let resolveSuggest!: (value: string | null) => void;
+  let markStarted!: () => void;
+  const suggestStarted = new Promise<void>((resolve) => void (markStarted = resolve));
+  const { injector, calls } = setup({
+    suggest: () => {
+      markStarted();
+      return new Promise<string | null>((resolve) => void (resolveSuggest = resolve));
+    },
+  });
+  const pending = injector.onQueued(row({ id: "q_xfer", waitingOn: { kind: "plugin", pluginId: "hindsight-memory" } }));
+  await suggestStarted;
+  await injector.onQueued(row({ id: "q_xfer", waitingOn: { kind: "plugin", pluginId: "agent-tools" } }));
+  resolveSuggest(null);
+  await pending;
+  assert.equal(calls.recheck, 1);
+});
